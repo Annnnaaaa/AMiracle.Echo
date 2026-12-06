@@ -34,14 +34,15 @@ Drop-in feedback collection for any web app. Single-`<script>` widget that captu
 3. [How auth works (read this!)](#how-auth-works)
 4. [Configuration reference](#configuration-reference)
 5. [Widget integration](#widget-integration)
-6. [REST API](#rest-api)
-7. [CLI](#cli)
-8. [.NET (NuGet) integration](#net-nuget-integration)
-9. [Privacy, retention, GDPR](#privacy-retention-gdpr)
-10. [Troubleshooting](#troubleshooting)
-11. [Repo layout](#repo-layout)
-12. [Roadmap](#roadmap)
-13. [License](#license)
+6. [VibeCodingList feedback](#vibecodinglist-feedback)
+7. [REST API](#rest-api)
+8. [CLI](#cli)
+9. [.NET (NuGet) integration](#net-nuget-integration)
+10. [Privacy, retention, GDPR](#privacy-retention-gdpr)
+11. [Troubleshooting](#troubleshooting)
+12. [Repo layout](#repo-layout)
+13. [Roadmap](#roadmap)
+14. [License](#license)
 
 ---
 
@@ -332,6 +333,14 @@ The widget itself is web-only. For mobile apps:
 - **Native-feel:** call the REST API directly from Dart/Swift/Kotlin (`POST /api/v1/feedbacks`, then optional blob uploads). See [REST API](#rest-api) below — the contract is a stable public interface.
 
 ---
+
+## VibeCodingList feedback
+
+Open `/echo/admin` and choose **VibeCodingList** in the header. Paste an [account API key](https://vibecodinglist.com/me/developer?tab=api) with `projects:read` and `feedback:read`, then choose **Save key and match projects**. One VibeCodingList account can be connected per Echo instance.
+
+Echo matches projects by website origin and uses the exact project name, ignoring case, when the origin does not identify a single match. For any project still unlinked, open **VibeCodingList feedback → Link project** and choose one of the connected account’s projects. The tab reads feedback from VibeCodingList when opened or refreshed. Echo stores the project links and the protected key on the server.
+
+The standalone host adds the integration table on startup and keeps its Data Protection keys under `.data-protection` in the configured blob directory. Keep that directory on persistent storage so the host can read the saved API key after a restart. For embedded Echo deployments, configure a persistent ASP.NET Core Data Protection key ring and call `EnsureVibeCodingListStorageAsync()` after database initialization when upgrading an existing SQLite or PostgreSQL database.
 
 ## REST API
 

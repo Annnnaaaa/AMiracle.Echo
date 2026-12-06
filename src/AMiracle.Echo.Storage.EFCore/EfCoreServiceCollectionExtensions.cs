@@ -12,6 +12,7 @@ public static class EfCoreServiceCollectionExtensions
     {
         services.AddDbContext<EchoDbContext>(configure);
         services.AddScoped<IFeedbackStore, EfCoreFeedbackStore>();
+        services.AddScoped<IVibeCodingListConnectionStore, EfCoreVibeCodingListConnectionStore>();
         return services;
     }
 }

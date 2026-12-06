@@ -3,6 +3,7 @@ using AMiracle.Echo.Analysis.OpenAI;
 using AMiracle.Echo.Server;
 using AMiracle.Echo.Storage.EFCore;
 using AMiracle.Echo.Storage.LocalFS;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -37,6 +38,9 @@ builder.Services.AddEchoEfCoreStorage(opts =>
 // Local filesystem blob store.
 var blobRoot = builder.Configuration["AMiracle:Echo:BlobStore:RootPath"] ?? "./echo-blobs";
 builder.Services.AddEchoLocalFileBlobStore(opts => opts.RootPath = blobRoot);
+builder.Services.AddDataProtection()
+    .SetApplicationName("AMiracle.Echo.Host")
+    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(blobRoot, ".data-protection")));
 
 // Phase 2 — optional OpenAI analyzer. Only registered if Analysis.Enabled=true AND ApiKey set.
 var analysisEnabled = builder.Configuration.GetValue<bool>("AMiracle:Echo:Analysis:Enabled");
@@ -74,11 +78,13 @@ builder.Services.AddRateLimiter(o =>
 
 var app = builder.Build();
 
-// Apply migrations / ensure created on startup (good enough for v1; we don't ship migrations yet).
+// Initialize the schema and apply additive upgrades to existing databases.
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<EchoDbContext>();
     await db.Database.EnsureCreatedAsync();
+    await db.UpgradeLegacySqliteFeedbackAsync();
+    await db.EnsureVibeCodingListStorageAsync();
 }
 
 // CORS preflight needs to succeed before our origin-validating ingestion endpoints reflect on the actual request.

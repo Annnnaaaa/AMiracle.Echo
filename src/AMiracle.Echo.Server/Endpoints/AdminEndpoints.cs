@@ -17,6 +17,7 @@ internal static class AdminEndpoints
     public static void MapAdmin(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/v1/admin").AddEndpointFilter<AdminTokenFilter>();
+        group.MapVibeCodingList();
 
         group.MapGet("/projects", ListProjects);
         group.MapPost("/projects", CreateProject);

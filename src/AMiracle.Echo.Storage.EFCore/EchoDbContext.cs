@@ -12,6 +12,42 @@ public sealed class EchoDbContext : DbContext
     internal DbSet<FeedbackEntity> Feedbacks => Set<FeedbackEntity>();
     internal DbSet<FeedbackCommentEntity> FeedbackComments => Set<FeedbackCommentEntity>();
 
+    /// <summary>Adds feedback analysis and triage fields to legacy SQLite databases.</summary>
+    public async Task UpgradeLegacySqliteFeedbackAsync(CancellationToken ct = default)
+    {
+        if (Database.ProviderName != "Microsoft.EntityFrameworkCore.Sqlite") return;
+
+        await using var transaction = await Database.BeginTransactionAsync(ct);
+        var columns = await Database.SqlQueryRaw<string>("""
+            SELECT name AS "Value" FROM pragma_table_info('feedbacks')
+            """).ToListAsync(ct);
+        var existing = columns.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!existing.Contains("Summary"))
+            await Database.ExecuteSqlRawAsync("ALTER TABLE feedbacks ADD COLUMN Summary TEXT", ct);
+        if (!existing.Contains("AnalysisVersion"))
+            await Database.ExecuteSqlRawAsync("ALTER TABLE feedbacks ADD COLUMN AnalysisVersion INTEGER NOT NULL DEFAULT 0", ct);
+        if (!existing.Contains("AnalyzedAt"))
+            await Database.ExecuteSqlRawAsync("ALTER TABLE feedbacks ADD COLUMN AnalyzedAt INTEGER", ct);
+        if (!existing.Contains("AnalysisError"))
+            await Database.ExecuteSqlRawAsync("ALTER TABLE feedbacks ADD COLUMN AnalysisError TEXT", ct);
+        if (!existing.Contains("Assignee"))
+            await Database.ExecuteSqlRawAsync("ALTER TABLE feedbacks ADD COLUMN Assignee TEXT", ct);
+
+        await Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS feedback_comments (
+                Id TEXT NOT NULL PRIMARY KEY,
+                FeedbackId TEXT NOT NULL,
+                Body TEXT NOT NULL,
+                Author TEXT NOT NULL,
+                CreatedAt INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_feedback_comments_FeedbackId_CreatedAt ON feedback_comments (FeedbackId, CreatedAt);
+            CREATE INDEX IF NOT EXISTS IX_feedbacks_AnalysisVersion ON feedbacks (AnalysisVersion);
+            CREATE INDEX IF NOT EXISTS IX_feedbacks_Assignee ON feedbacks (Assignee);
+            """, ct);
+        await transaction.CommitAsync(ct);
+    }
+
     // SQLite cannot ORDER BY DateTimeOffset; store as long ticks to keep ordering portable across providers.
     private static readonly ValueConverter<DateTimeOffset, long> _dtoConverter =
         new(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero));
@@ -19,8 +55,27 @@ public sealed class EchoDbContext : DbContext
         new(v => v.HasValue ? v.Value.UtcTicks : (long?)null,
             v => v.HasValue ? new DateTimeOffset(v.Value, TimeSpan.Zero) : (DateTimeOffset?)null);
 
+    /// <summary>Adds the integration table to an existing SQLite or PostgreSQL Echo database.</summary>
+    public Task EnsureVibeCodingListStorageAsync(CancellationToken ct = default) => Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS echo_vcl_connection (
+            "Id" integer NOT NULL PRIMARY KEY,
+            "Revision" text NOT NULL,
+            "AccountId" bigint NOT NULL,
+            "Username" text NOT NULL,
+            "ProtectedApiKey" text NOT NULL,
+            "ProjectLinksJson" text NOT NULL
+        )
+        """, ct);
+
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<VibeCodingListConnectionEntity>(e =>
+        {
+            e.ToTable("echo_vcl_connection");
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Revision).IsConcurrencyToken();
+        });
+
         b.Entity<ProjectEntity>().Property(p => p.CreatedAt).HasConversion(_dtoConverter);
         b.Entity<ProjectEntity>().Property(p => p.ArchivedAt).HasConversion(_dtoNullableConverter);
         b.Entity<FeedbackEntity>().Property(f => f.CreatedAt).HasConversion(_dtoConverter);

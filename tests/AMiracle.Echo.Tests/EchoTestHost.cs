@@ -5,9 +5,11 @@ using AMiracle.Echo.Abstractions.Configuration;
 using AMiracle.Echo.Abstractions.Email;
 using AMiracle.Echo.Abstractions.Models;
 using AMiracle.Echo.Server;
+using AMiracle.Echo.Server.Services;
 using AMiracle.Echo.Storage.EFCore;
 using AMiracle.Echo.Storage.LocalFS;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +42,8 @@ public sealed class EchoTestHost : IAsyncDisposable
     }
 
     public static async Task<EchoTestHost> StartAsync(
-        string identitySigningKey = "", FakeEmailSender? email = null, Action<EchoOptions>? configure = null)
+        string identitySigningKey = "", FakeEmailSender? email = null, Action<EchoOptions>? configure = null,
+        HttpMessageHandler? vclHandler = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
@@ -58,6 +61,11 @@ public sealed class EchoTestHost : IAsyncDisposable
             o.IdentitySigningKey = identitySigningKey;
             configure?.Invoke(o);
         });
+        if (vclHandler is not null)
+        {
+            builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+            builder.Services.AddHttpClient(nameof(VibeCodingListClient)).ConfigurePrimaryHttpMessageHandler(() => vclHandler);
+        }
         builder.Services.AddEchoEfCoreStorage(o => o.UseSqlite(db));
         builder.Services.AddEchoLocalFileBlobStore(o => o.RootPath = blobRoot);
         // The background sweepers aren't under test and would race the assertions.

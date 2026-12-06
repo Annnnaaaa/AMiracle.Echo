@@ -6,6 +6,7 @@ using AMiracle.Echo.Server.Endpoints;
 using AMiracle.Echo.Server.Services;
 using AMiracle.Echo.Server.Services.Email;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +37,15 @@ public static class EchoServiceCollectionExtensions
         services.AddSingleton<IdentityVerifier>();
         services.AddSingleton<ReceiptSigner>();
         services.AddHttpClient(ResendEmailSender.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
+        services.AddDataProtection();
+        services.AddScoped<VibeCodingListIntegration>();
+        services.AddHttpClient<VibeCodingListClient>(client =>
+        {
+            client.BaseAddress = new Uri("https://vibecodinglist.com/api/v1/");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        })
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+            .RedactLoggedHeaders(["Authorization"]);
         // TryAdd: a host that registered its own IEchoEmailSender keeps it.
         services.TryAddSingleton<IEchoEmailSender>(sp =>
         {
