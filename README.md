@@ -336,11 +336,11 @@ The widget itself is web-only. For mobile apps:
 
 ## VibeCodingList feedback
 
-Open `/echo/admin` and choose **VibeCodingList** in the header. Paste an [account API key](https://vibecodinglist.com/me/developer?tab=api) with `projects:read` and `feedback:read`, then choose **Save key and match projects**. One VibeCodingList account can be connected per Echo instance.
+Open `/echo/admin` and choose **VibeCodingList** in the header. Paste an account API key with `projects:read` and `feedback:read`, then choose **Save key and match projects**. Repeat for every VibeCodingList account that owns projects you want to connect. Saving a new key for an existing account updates its credentials and keeps its project links. [VibeCodingList developer settings](https://vibecodinglist.com/me/developer?tab=api)
 
-Echo matches projects by website origin and uses the exact project name, ignoring case, when the origin does not identify a single match. For any project still unlinked, open **VibeCodingList feedback → Link project** and choose one of the connected account’s projects. The tab reads feedback from VibeCodingList when opened or refreshed. Echo stores the project links and the protected key on the server.
+Echo matches unlinked projects against the account you add or run matching for. It checks website origin first, then looks for an exact project name, ignoring case, when the origin does not identify a single match. To choose a listing manually, open **VibeCodingList feedback → Link project** and select the account and project. Each tab reads feedback using the key for its linked account. Disconnecting an account removes its links and leaves the other accounts connected.
 
-The standalone host adds the integration table on startup and keeps its Data Protection keys under `.data-protection` in the configured blob directory. Keep that directory on persistent storage so the host can read the saved API key after a restart. For embedded Echo deployments, configure a persistent ASP.NET Core Data Protection key ring and call `EnsureVibeCodingListStorageAsync()` after database initialization when upgrading an existing SQLite or PostgreSQL database.
+The standalone host upgrades existing VibeCodingList storage on startup and preserves saved keys and links. It keeps its Data Protection keys under `.data-protection` in the configured blob directory. Keep that directory on persistent storage so the host can read the saved API keys after a restart. For embedded Echo deployments, configure a persistent ASP.NET Core Data Protection key ring and call `EnsureVibeCodingListStorageAsync()` after database initialization when upgrading an existing SQLite or PostgreSQL database.
 
 ## REST API
 

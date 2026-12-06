@@ -120,6 +120,13 @@
   .vcl-reply { border-inline-start: 2px solid var(--border); margin-inline-start: var(--reply-indent, 0px); padding: 10px 12px 12px; }
   .vcl-reply + .vcl-reply { margin-top: 2px; }
   .vcl-reply-label { color: var(--info-fg); background: var(--info-bg); font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; }
+  .vcl-accounts { display: grid; gap: 6px; margin: 10px 0 16px; }
+  .vcl-accounts:empty { display: none; }
+  .vcl-account { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .vcl-account strong { flex: 1; min-width: 110px; font-size: 13px; overflow-wrap: anywhere; }
+  .vcl-account button { font-size: 12px; }
+  .vcl-link-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+  .vcl-link-fields select { width: 100%; }
 
   /* Reply to submitter */
   .reply-box textarea { width: 100%; min-height: 90px; box-sizing: border-box; font: inherit; }
@@ -182,19 +189,18 @@
 </dialog>
 
 <dialog id="vclSettingsDialog">
-  <h3>VibeCodingList connection</h3>
-  <div id="vclAccount" class="help-text" role="status"></div>
+  <h3>VibeCodingList accounts</h3>
+  <div id="vclAccountStatus" class="help-text" role="status"></div>
+  <div id="vclAccounts" class="vcl-accounts"></div>
   <div class="dialog-error" id="vclSettingsError" role="alert" hidden></div>
   <form id="vclSettingsForm" autocomplete="off">
     <div class="field">
-      <label for="vclApiKey">VibeCodingList account API key</label>
+      <label for="vclApiKey">Add or replace an account API key</label>
       <input id="vclApiKey" type="password" autocomplete="new-password" placeholder="vcl_sk_…" required maxlength="512">
-      <div class="help-text">Create an <a href="https://vibecodinglist.com/me/developer?tab=api" target="_blank" rel="noopener noreferrer">account API key</a> with <code>projects:read</code> and <code>feedback:read</code>.</div>
+      <div class="help-text">Create an <a href="https://vibecodinglist.com/me/developer?tab=api" target="_blank" rel="noopener noreferrer">account API key</a> with <code>projects:read</code> and <code>feedback:read</code>. Saving a new key for an existing account keeps its project links.</div>
     </div>
     <div class="toolbar">
       <button class="primary" id="vclSave" type="submit">Save key and match projects</button>
-      <button class="ghost" id="vclMatch" type="button" hidden>Match unlinked projects</button>
-      <button class="danger" id="vclDisconnect" type="button" hidden>Disconnect</button>
       <button class="ghost" id="vclClose" type="button">Close</button>
     </div>
   </form>
@@ -390,8 +396,8 @@ function renderRoot() {
       <h2>${esc(p.name)} ${archived}</h2>
       <div class="help-text">Created ${new Date(p.createdAt).toLocaleString()}</div>
       <dl class="row-meta">
-        <dt>Project ID</dt><dd><span class="key">${esc(p.id)}</span></dd>
-        <dt>Public key</dt><dd><span class="key">${esc(p.publicKey)}</span> <button class="ghost" data-act="copy-key" title="Copy">📋</button></dd>
+        <dt>Project ID</dt><dd><span class="key">${esc(p.id)}</span> <button class="ghost" type="button" data-act="copy-id" title="Copy project ID" aria-label="Copy project ID">📋</button></dd>
+        <dt>Public key</dt><dd><span class="key">${esc(p.publicKey)}</span> <button class="ghost" type="button" data-act="copy-key" title="Copy public key" aria-label="Copy public key">📋</button></dd>
         <dt>Allowed origins</dt><dd>${origins}</dd>
         <dt>Retention</dt><dd>${p.retentionDays ? p.retentionDays + " days" : "forever (no auto-delete)"}</dd>
       </dl>
@@ -412,9 +418,16 @@ function renderRoot() {
     <div id="tabContent"></div>
   `;
 
-  section.querySelector('[data-act="copy-key"]')?.addEventListener("click", () => {
-    navigator.clipboard.writeText(p.publicKey); showInfo("Public key copied.");
-  });
+  for (const [action, value, label] of [["copy-id", p.id, "Project ID"], ["copy-key", p.publicKey, "Public key"]]) {
+    section.querySelector(`[data-act="${action}"]`).onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        showInfo(`${label} copied.`);
+      } catch {
+        showError(`Could not copy ${label.toLowerCase()}. You can select and copy it directly.`);
+      }
+    };
+  }
   section.querySelector('[data-act="edit"]')?.addEventListener("click", () => openProjectDialog(p));
   section.querySelector('[data-act="rotate"]')?.addEventListener("click", rotateActiveKey);
   section.querySelector('[data-act="archive"]')?.addEventListener("click", toggleArchiveActive);
@@ -440,30 +453,47 @@ let vclSettingsBusy = false;
 
 async function openVclSettings() {
   if (!state.token) { showError("Set an admin token first."); return; }
-  $("#vclAccount").textContent = "Checking connection…";
-  $("#vclMatch").hidden = $("#vclDisconnect").hidden = true;
+  $("#vclAccountStatus").textContent = "Checking connections…";
+  $("#vclAccounts").replaceChildren();
   vclDialog.showModal();
-  await updateVclSettings(async () => {
-    const result = await api("/admin/vcl");
-    showVclAccount(result.username);
-  });
+  await updateVclSettings(loadVclAccounts);
 }
 
-function showVclAccount(username, message = "") {
-  $("#vclAccount").textContent = username
-    ? `Connected as ${username}.${message ? " " + message : ""}`
-    : "No VibeCodingList account connected.";
-  $("#vclMatch").hidden = $("#vclDisconnect").hidden = !username;
+async function loadVclAccounts(message) {
+  const { accounts } = await api("/admin/vcl");
+  $("#vclAccountStatus").textContent = message || (accounts.length ? "" : "No VibeCodingList accounts connected.");
+  const list = $("#vclAccounts");
+  list.innerHTML = accounts.map(account => `<div class="vcl-account" data-account-id="${esc(account.accountId)}">
+    <strong>${esc(account.username)}</strong>
+    <button class="ghost" type="button" data-vcl-match aria-label="Match unlinked projects for ${esc(account.username)}">Match unlinked projects</button>
+    <button class="ghost" type="button" data-vcl-disconnect aria-label="Disconnect ${esc(account.username)}">Disconnect</button>
+  </div>`).join("");
+  for (const row of list.children) {
+    const query = "?accountId=" + encodeURIComponent(row.dataset.accountId);
+    const username = row.querySelector("strong").textContent;
+    row.querySelector("[data-vcl-match]").onclick = () => updateVclSettings(async () => {
+      showVclMatches(await api("/admin/vcl/match-projects" + query, { method: "POST" }));
+    });
+    row.querySelector("[data-vcl-disconnect]").onclick = () => {
+      if (!confirm(`Disconnect ${username} and remove its project links?`)) return;
+      return updateVclSettings(async () => {
+        await api("/admin/vcl" + query, { method: "DELETE" });
+        if (state.activeTab === "vcl") loadVclTab();
+        await loadVclAccounts(`Disconnected ${username}.`);
+      });
+    };
+  }
 }
 
 async function updateVclSettings(action) {
+  if (vclSettingsBusy) return;
   const controls = vclDialog.querySelectorAll("button, input");
   vclSettingsBusy = true;
   controls.forEach(control => control.disabled = true);
   vclError.hidden = true;
   try { await action(); }
   catch (error) {
-    if ($("#vclAccount").textContent === "Checking connection…") $("#vclAccount").textContent = "";
+    if ($("#vclAccountStatus").textContent === "Checking connections…") $("#vclAccountStatus").textContent = "";
     vclError.textContent = error.message;
     vclError.hidden = false;
   } finally {
@@ -473,7 +503,7 @@ async function updateVclSettings(action) {
 }
 
 function showVclMatches(result) {
-  showVclAccount(result.username, `${result.matched} newly linked. ${result.unlinked} still unlinked.`);
+  $("#vclAccountStatus").textContent = `${result.username}: ${result.matched} newly linked. ${result.unlinked} still unlinked.`;
   if (state.activeTab === "vcl") loadVclTab();
 }
 
@@ -481,17 +511,10 @@ $("#vclSettingsForm").onsubmit = async event => {
   event.preventDefault();
   const body = JSON.stringify({ apiKey: vclKey.value.trim() });
   vclKey.value = "";
-  await updateVclSettings(async () => showVclMatches(await api("/admin/vcl", { method: "PUT", body })));
-};
-$("#vclMatch").onclick = () => updateVclSettings(async () => {
-  showVclMatches(await api("/admin/vcl/match-projects", { method: "POST" }));
-});
-$("#vclDisconnect").onclick = () => {
-  if (!confirm("Disconnect the VibeCodingList account and remove all its project links?")) return;
-  return updateVclSettings(async () => {
-    await api("/admin/vcl", { method: "DELETE" });
-    showVclAccount(null);
-    if (state.activeTab === "vcl") loadVclTab();
+  await updateVclSettings(async () => {
+    const result = await api("/admin/vcl", { method: "PUT", body });
+    await loadVclAccounts();
+    showVclMatches(result);
   });
 };
 $("#vclClose").onclick = () => vclDialog.close();
@@ -516,7 +539,7 @@ async function loadVclTab() {
 
   tab.innerHTML = `
     <div class="toolbar">
-      <span class="grow help-text">${link.projectId ? `VibeCodingList project #${esc(link.projectId)}` : "No VibeCodingList project linked."}</span>
+      <span class="grow help-text">${link.projectId ? `VibeCodingList project #${esc(link.projectId)} · ${esc(link.username)}` : "No VibeCodingList project linked."}</span>
       <button class="ghost" type="button" data-vcl-link>${link.projectId ? "Change link" : "Link project"}</button>
       ${link.projectId ? '<button class="ghost" type="button" data-vcl-refresh>Refresh</button>' : ""}
     </div>
@@ -525,7 +548,7 @@ async function loadVclTab() {
   const linkButton = tab.querySelector("[data-vcl-link]");
   linkButton.onclick = async () => {
     linkButton.disabled = true;
-    await editVclLink(tab.querySelector("[data-vcl-editor]"), path, link.projectId);
+    await editVclLink(tab.querySelector("[data-vcl-editor]"), path, link);
     linkButton.disabled = false;
   };
   const refresh = tab.querySelector("[data-vcl-refresh]");
@@ -538,55 +561,94 @@ async function loadVclTab() {
   }
 }
 
-async function editVclLink(editor, path, linkedId) {
+async function editVclLink(editor, path, link) {
   editor.hidden = false;
-  editor.innerHTML = '<div class="help-text" role="status">Loading your VibeCodingList projects…</div>';
-  let projects = [];
-  let loadError = "";
-  try { projects = await api("/admin/vcl/projects"); }
-  catch (error) { loadError = error.message; }
+  editor.innerHTML = '<div class="help-text" role="status">Loading VibeCodingList accounts…</div>';
+  let accounts;
+  try { ({ accounts } = await api("/admin/vcl")); }
+  catch (error) { editor.textContent = error.message; return; }
   if (!editor.isConnected) return;
   editor.innerHTML = `
     <form class="pcard">
-      <div class="field">
-        <label for="vclProjectChoice">Your VibeCodingList projects</label>
-        <select id="vclProjectChoice" required>
-          <option value="">Choose a project</option>
-        </select>
-        <div class="dialog-error" role="alert" hidden></div>
+      <div class="vcl-link-fields">
+        <div class="field">
+          <label for="vclAccountChoice">VibeCodingList account</label>
+          <select id="vclAccountChoice" required><option value="">Choose an account</option></select>
+        </div>
+        <div class="field">
+          <label for="vclProjectChoice">VibeCodingList project</label>
+          <select id="vclProjectChoice" required disabled><option value="">Choose a project</option></select>
+        </div>
       </div>
+      <div class="dialog-error" role="alert" hidden></div>
       <div class="toolbar">
-        <button class="primary" type="submit" ${projects.length ? "" : "disabled"}>Save link</button>
-        ${linkedId ? '<button class="ghost" type="button" data-vcl-unlink>Unlink</button>' : ""}
+        <button class="primary" type="submit" disabled>Save link</button>
+        ${link.projectId ? '<button class="ghost" type="button" data-vcl-unlink>Unlink</button>' : ""}
         <button class="ghost" type="button" data-vcl-cancel>Cancel</button>
       </div>
     </form>`;
-  const select = editor.querySelector("select");
-  for (const project of projects) {
-    select.add(new Option(`${project.name} (#${project.id})${project.url ? " · " + project.url : ""}`, project.id));
-  }
-  select.value = projects.some(p => p.id === linkedId) ? String(linkedId) : "";
+  const accountSelect = editor.querySelector("#vclAccountChoice");
+  const projectSelect = editor.querySelector("#vclProjectChoice");
+  const save = editor.querySelector('[type="submit"]');
   const errorBox = editor.querySelector("[role=alert]");
-  if (loadError || !projects.length) {
-    errorBox.textContent = loadError || "This account has no VibeCodingList projects.";
+  const showError = message => {
+    errorBox.textContent = message;
     errorBox.hidden = false;
-  }
-  const updateLink = async projectId => {
+  };
+  for (const account of accounts) accountSelect.add(new Option(account.username, account.accountId));
+  if (link.accountId) accountSelect.value = String(link.accountId);
+  else if (accounts.length === 1) accountSelect.value = String(accounts[0].accountId);
+
+  let request = 0;
+  const loadProjects = async () => {
+    const pending = ++request;
+    const accountId = accountSelect.value;
+    errorBox.hidden = true;
+    save.disabled = projectSelect.disabled = true;
+    projectSelect.replaceChildren(new Option(accountId ? "Loading projects…" : "Choose a project", ""));
+    if (!accountId) return;
+    try {
+      const projects = await api("/admin/vcl/projects?accountId=" + encodeURIComponent(accountId));
+      if (pending !== request || !projectSelect.isConnected) return;
+      projectSelect.replaceChildren(new Option("Choose a project", ""));
+      for (const project of projects) {
+        projectSelect.add(new Option(`${project.name} (#${project.id})${project.url ? " · " + project.url : ""}`, project.id));
+      }
+      projectSelect.disabled = !projects.length;
+      if (accountId === String(link.accountId) && projects.some(project => project.id === link.projectId)) {
+        projectSelect.value = String(link.projectId);
+        save.disabled = false;
+      }
+      if (!projects.length) showError("This account has no VibeCodingList projects.");
+    } catch (error) {
+      if (pending !== request || !projectSelect.isConnected) return;
+      projectSelect.replaceChildren(new Option("Projects unavailable", ""));
+      showError(error.message);
+    }
+  };
+  accountSelect.onchange = loadProjects;
+  projectSelect.onchange = () => { save.disabled = !projectSelect.value; };
+
+  const updateLink = async (projectId, accountId) => {
     const controls = [...editor.querySelectorAll("button, select")].filter(control => !control.disabled);
     controls.forEach(control => control.disabled = true);
     errorBox.hidden = true;
     try {
-      await api(path, { method: "PUT", body: JSON.stringify({ projectId }) });
+      await api(path, { method: "PUT", body: JSON.stringify({ projectId, accountId }) });
       if (editor.isConnected) await loadVclTab();
     } catch (error) {
-      errorBox.textContent = error.message;
-      errorBox.hidden = false;
+      showError(error.message);
     } finally { controls.forEach(control => control.disabled = false); }
   };
-  editor.querySelector("form").onsubmit = event => { event.preventDefault(); updateLink(Number(select.value)); };
+  editor.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    updateLink(Number(projectSelect.value), Number(accountSelect.value));
+  };
   editor.querySelector("[data-vcl-cancel]").onclick = () => { editor.hidden = true; };
   const unlink = editor.querySelector("[data-vcl-unlink]");
   if (unlink) unlink.onclick = () => updateLink(null);
+  if (accounts.length) loadProjects();
+  else showError("Connect a VibeCodingList account first.");
 }
 
 function renderVclFeedback(root, feedback) {

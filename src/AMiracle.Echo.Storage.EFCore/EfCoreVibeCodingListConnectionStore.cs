@@ -9,36 +9,36 @@ internal sealed class EfCoreVibeCodingListConnectionStore(EchoDbContext db) : IV
     private const int ConnectionId = 1;
     private DbSet<VibeCodingListConnectionEntity> Connections => db.Set<VibeCodingListConnectionEntity>();
 
-    public async Task<VibeCodingListConnection?> GetAsync(CancellationToken ct)
+    public async Task<VibeCodingListSettings?> GetAsync(CancellationToken ct)
     {
         var entity = await Connections.AsNoTracking().SingleOrDefaultAsync(row => row.Id == ConnectionId, ct);
-        return entity is null ? null : new(entity.Revision, entity.AccountId, entity.Username, entity.ProtectedApiKey,
-            JsonSerializer.Deserialize<Dictionary<Guid, long>>(entity.ProjectLinksJson)!);
+        if (entity is null) return null;
+        if (entity.SettingsJson is { } json)
+            return JsonSerializer.Deserialize<VibeCodingListSettings>(json)! with { Revision = entity.Revision };
+
+        // An older Echo database stores its only account and project IDs in separate columns.
+        var legacyLinks = JsonSerializer.Deserialize<Dictionary<Guid, long>>(entity.ProjectLinksJson)!;
+        return new(entity.Revision,
+            new Dictionary<long, VibeCodingListAccount> { [entity.AccountId] = new(entity.Username, entity.ProtectedApiKey) },
+            legacyLinks.ToDictionary(link => link.Key, link => new VibeCodingListProjectBinding(entity.AccountId, link.Value)));
     }
 
-    public async Task<bool> TrySaveAsync(string? expectedRevision, VibeCodingListConnection? connection, CancellationToken ct)
+    public async Task<bool> TrySaveAsync(string? expectedRevision, VibeCodingListSettings settings, CancellationToken ct)
     {
         var entity = await Connections.SingleOrDefaultAsync(row => row.Id == ConnectionId, ct);
         if (entity?.Revision != expectedRevision) return false;
 
-        if (connection is null)
+        if (entity is null)
         {
-            if (entity is null) return true;
-            Connections.Remove(entity);
+            entity = new() { Id = ConnectionId };
+            Connections.Add(entity);
         }
-        else
-        {
-            if (entity is null)
-            {
-                entity = new() { Id = ConnectionId };
-                Connections.Add(entity);
-            }
-            entity.Revision = connection.Revision;
-            entity.AccountId = connection.AccountId;
-            entity.Username = connection.Username;
-            entity.ProtectedApiKey = connection.ProtectedApiKey;
-            entity.ProjectLinksJson = JsonSerializer.Serialize(connection.ProjectLinks);
-        }
+        entity.Revision = settings.Revision;
+        entity.SettingsJson = JsonSerializer.Serialize(settings);
+        entity.AccountId = 0;
+        entity.Username = "";
+        entity.ProtectedApiKey = "";
+        entity.ProjectLinksJson = "{}";
 
         try
         {
@@ -49,7 +49,7 @@ internal sealed class EfCoreVibeCodingListConnectionStore(EchoDbContext db) : IV
         {
             return false;
         }
-        catch (DbUpdateException) when (expectedRevision is null && connection is not null)
+        catch (DbUpdateException) when (expectedRevision is null)
         {
             // Two requests may both see an empty table before the first connection is added.
             if (await Connections.AsNoTracking().AnyAsync(row => row.Id == ConnectionId, ct)) return false;
@@ -66,4 +66,5 @@ internal sealed class VibeCodingListConnectionEntity
     public string Username { get; set; } = "";
     public string ProtectedApiKey { get; set; } = "";
     public string ProjectLinksJson { get; set; } = "{}";
+    public string? SettingsJson { get; set; }
 }

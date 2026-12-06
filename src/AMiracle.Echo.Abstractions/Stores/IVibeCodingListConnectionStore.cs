@@ -2,12 +2,16 @@ namespace AMiracle.Echo.Abstractions.Stores;
 
 public interface IVibeCodingListConnectionStore
 {
-    Task<VibeCodingListConnection?> GetAsync(CancellationToken ct);
+    Task<VibeCodingListSettings?> GetAsync(CancellationToken ct);
 
-    /// <summary>Stores a change only if the connection still has the expected revision.</summary>
-    Task<bool> TrySaveAsync(string? expectedRevision, VibeCodingListConnection? connection, CancellationToken ct);
+    /// <summary>Stores a change only if the settings still have the expected revision.</summary>
+    Task<bool> TrySaveAsync(string? expectedRevision, VibeCodingListSettings settings, CancellationToken ct);
 }
 
-public sealed record VibeCodingListConnection(
-    string Revision, long AccountId, string Username, string ProtectedApiKey,
-    IReadOnlyDictionary<Guid, long> ProjectLinks);
+public sealed record VibeCodingListSettings(
+    string Revision,
+    IReadOnlyDictionary<long, VibeCodingListAccount> Accounts,
+    IReadOnlyDictionary<Guid, VibeCodingListProjectBinding> ProjectLinks);
+
+public sealed record VibeCodingListAccount(string Username, string ProtectedApiKey);
+public sealed record VibeCodingListProjectBinding(long AccountId, long ProjectId);

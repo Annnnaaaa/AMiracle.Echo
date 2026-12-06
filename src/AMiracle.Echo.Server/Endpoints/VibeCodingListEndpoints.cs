@@ -24,29 +24,29 @@ internal static class VibeCodingListEndpoints
 
         group.MapGet("/", async (VibeCodingListIntegration integration, CancellationToken ct) =>
         {
-            var connection = await integration.GetConnectionAsync(ct);
-            return Results.Ok(new { connected = connection is not null, username = connection?.Username });
+            var accounts = await integration.ListAccountsAsync(ct);
+            return Results.Ok(new { connected = accounts.Count > 0, username = accounts.Count == 1 ? accounts[0].Username : null, accounts });
         });
         group.MapPut("/", async (VclConnectRequest request, VibeCodingListIntegration integration, CancellationToken ct) =>
             Results.Ok(await integration.ConnectAsync(request.ApiKey, ct)));
-        group.MapDelete("/", async (VibeCodingListIntegration integration, CancellationToken ct) =>
+        group.MapDelete("/", async (long? accountId, VibeCodingListIntegration integration, CancellationToken ct) =>
         {
-            await integration.DisconnectAsync(ct);
+            await integration.DisconnectAsync(accountId, ct);
             return Results.NoContent();
         });
 
-        group.MapPost("/match-projects", async (VibeCodingListIntegration integration, CancellationToken ct) =>
-            Results.Ok(await integration.MatchAsync(ct)));
-        group.MapGet("/projects", async (VibeCodingListIntegration integration, CancellationToken ct) =>
-            Results.Ok(await integration.ListProjectsAsync(ct)));
+        group.MapPost("/match-projects", async (long? accountId, VibeCodingListIntegration integration, CancellationToken ct) =>
+            Results.Ok(await integration.MatchAsync(accountId, ct)));
+        group.MapGet("/projects", async (long? accountId, VibeCodingListIntegration integration, CancellationToken ct) =>
+            Results.Ok(await integration.ListProjectsAsync(accountId, ct)));
         group.MapGet("/projects/{id:guid}", async (Guid id, VibeCodingListIntegration integration, CancellationToken ct) =>
             Results.Ok(await integration.GetLinkAsync(id, ct)));
         group.MapPut("/projects/{id:guid}", async (Guid id, VclLinkRequest request, VibeCodingListIntegration integration, CancellationToken ct) =>
-            Results.Ok(new { projectId = await integration.SetLinkAsync(id, request.ProjectId, ct) }));
+            Results.Ok(await integration.SetLinkAsync(id, request.ProjectId, request.AccountId, ct)));
         group.MapGet("/projects/{id:guid}/feedback", async (Guid id, VibeCodingListIntegration integration, CancellationToken ct) =>
             Results.Ok(new { feedback = await integration.ListFeedbackAsync(id, ct) }));
     }
 
     internal sealed record VclConnectRequest(string? ApiKey);
-    internal sealed record VclLinkRequest([property: JsonRequired] long? ProjectId);
+    internal sealed record VclLinkRequest([property: JsonRequired] long? ProjectId, long? AccountId);
 }

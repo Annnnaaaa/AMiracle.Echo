@@ -55,17 +55,37 @@ public sealed class EchoDbContext : DbContext
         new(v => v.HasValue ? v.Value.UtcTicks : (long?)null,
             v => v.HasValue ? new DateTimeOffset(v.Value, TimeSpan.Zero) : (DateTimeOffset?)null);
 
-    /// <summary>Adds the integration table to an existing SQLite or PostgreSQL Echo database.</summary>
-    public Task EnsureVibeCodingListStorageAsync(CancellationToken ct = default) => Database.ExecuteSqlRawAsync("""
+    private const string VibeCodingListTableSql = """
         CREATE TABLE IF NOT EXISTS echo_vcl_connection (
             "Id" integer NOT NULL PRIMARY KEY,
             "Revision" text NOT NULL,
             "AccountId" bigint NOT NULL,
             "Username" text NOT NULL,
             "ProtectedApiKey" text NOT NULL,
-            "ProjectLinksJson" text NOT NULL
+            "ProjectLinksJson" text NOT NULL,
+            "SettingsJson" text
         )
-        """, ct);
+        """;
+
+    /// <summary>Creates or upgrades VibeCodingList storage on SQLite or PostgreSQL.</summary>
+    public async Task EnsureVibeCodingListStorageAsync(CancellationToken ct = default)
+    {
+        if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
+        {
+            await using var transaction = await Database.BeginTransactionAsync(ct);
+            await Database.ExecuteSqlRawAsync(VibeCodingListTableSql, ct);
+            var columns = await Database.SqlQueryRaw<string>("""
+                SELECT name AS "Value" FROM pragma_table_info('echo_vcl_connection')
+                """).ToListAsync(ct);
+            if (!columns.Contains("SettingsJson", StringComparer.OrdinalIgnoreCase))
+                await Database.ExecuteSqlRawAsync("""ALTER TABLE echo_vcl_connection ADD COLUMN "SettingsJson" text""", ct);
+            await transaction.CommitAsync(ct);
+            return;
+        }
+
+        await Database.ExecuteSqlRawAsync(VibeCodingListTableSql, ct);
+        await Database.ExecuteSqlRawAsync("""ALTER TABLE echo_vcl_connection ADD COLUMN IF NOT EXISTS "SettingsJson" text""", ct);
+    }
 
     protected override void OnModelCreating(ModelBuilder b)
     {
