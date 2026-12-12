@@ -69,3 +69,5 @@ jobs:
         with:
           files: ./artifacts/*.*nupkg
           generate_release_notes: true
+          # v0.1.0-preview.1 and similar are marked pre-release, not shown as "Latest".
+          prerelease: ${{ contains(github.ref_name, '-') }}
