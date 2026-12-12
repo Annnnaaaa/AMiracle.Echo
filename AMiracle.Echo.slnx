@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/AMiracle.Echo/AMiracle.Echo.csproj" />
     <Project Path="src/AMiracle.Echo.Abstractions/AMiracle.Echo.Abstractions.csproj" />
     <Project Path="src/AMiracle.Echo.Analysis.Abstractions/AMiracle.Echo.Analysis.Abstractions.csproj" />
     <Project Path="src/AMiracle.Echo.Analysis.OpenAI/AMiracle.Echo.Analysis.OpenAI.csproj" />

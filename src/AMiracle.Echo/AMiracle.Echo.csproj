@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The "start here" package: no code of its own, it just pulls in what a .NET host needs to
+    run Echo — the server, EF Core storage and local-file blob storage. Pick your database
+    provider (Npgsql, Sqlite, SqlServer, ...) separately.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <PackageId>AMiracle.Echo</PackageId>
+    <Description>Start here. AMiracle.Echo adds in-app user feedback — text, voice notes and screenshots — to an ASP.NET Core app: an embeddable widget, an admin page and a REST API. This package brings in AMiracle.Echo.Server, AMiracle.Echo.Storage.EFCore and AMiracle.Echo.Storage.LocalFS; add the EF Core provider for your database.</Description>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <!-- Nothing to debug, so no symbols package (an empty .snupkg can be rejected on push). -->
+    <IncludeSymbols>false</IncludeSymbols>
+    <!-- No assemblies by design; NU5128 warns about that. -->
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AMiracle.Echo.Server\AMiracle.Echo.Server.csproj" />
+    <ProjectReference Include="..\AMiracle.Echo.Storage.EFCore\AMiracle.Echo.Storage.EFCore.csproj" />
+    <ProjectReference Include="..\AMiracle.Echo.Storage.LocalFS\AMiracle.Echo.Storage.LocalFS.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -429,7 +429,27 @@ amiracle-echo submitters delete <submitterId>     # GDPR erasure
 
 ## .NET (NuGet) integration
 
-For .NET hosts that want to embed the backend into their existing ASP.NET Core app:
+For .NET hosts that want to embed the backend into their existing ASP.NET Core app.
+(Apps that only show the widget don't need any package — they load `/echo/widget.js` from an Echo server.)
+
+### Which package do I need?
+
+**Start with `AMiracle.Echo`** plus the EF Core provider for your database:
+
+```bash
+dotnet add package AMiracle.Echo --prerelease
+dotnet add package Npgsql.EntityFrameworkCore.PostgreSQL   # or Microsoft.EntityFrameworkCore.Sqlite, ...SqlServer
+```
+
+| Package | What it is | Install it when |
+|---|---|---|
+| `AMiracle.Echo` | **Start here.** Brings in Server + Storage.EFCore + Storage.LocalFS. | You're adding Echo to an ASP.NET Core app. |
+| `AMiracle.Echo.Server` | Endpoints, admin page, widget, background jobs. | You want the server but your own storage. |
+| `AMiracle.Echo.Storage.EFCore` | Feedback storage on any EF Core database. | Included in `AMiracle.Echo`. |
+| `AMiracle.Echo.Storage.LocalFS` | Audio/screenshot files on local disk. | Included in `AMiracle.Echo`. |
+| `AMiracle.Echo.Abstractions` | Interfaces (`IFeedbackStore`, `IBlobStore`, ...). | You're writing your own storage adapter. |
+| `AMiracle.Echo.Analysis.Abstractions` | `IFeedbackAnalyzer`. | You're writing your own analysis provider. |
+| `AMiracle.Echo.Cli` | `amiracle-echo` command-line tool. | `dotnet tool install --global AMiracle.Echo.Cli --prerelease` |
 
 ```csharp
 // Program.cs
